@@ -16,19 +16,35 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Build in Debian 13, then check the result against the oldest supported glibc.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and test the release binary
+      - name: Build and test on Debian 13
+        env:
+          RUST_IMAGE: docker.io/library/rust:1.96-slim@sha256:d8f0d5c09580253ecdd6d6894ff112b2b760683ff2a74585e5189f2578728ce4
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          cargo +stable build --release --locked
-          cargo +stable test --release --locked
+          docker run --rm --volume "$PWD:$PWD" --workdir "$PWD" "$RUST_IMAGE" sh -ec '
+            getconf GNU_LIBC_VERSION
+            rustc --version
+            cargo build --release --locked
+            cargo test --release --locked
+            cargo test --release --locked --no-run --message-format=json > target/test-build.json
+          '
+      - name: Verify Linux x64 and glibc 2.39 compatibility
+        shell: bash
+        run: |
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.39'
           cp target/release/simpledup simpledup-linux-x86_64
           file simpledup-linux-x86_64 | grep 'ELF 64-bit.*x86-64'
+          ldd -r ./simpledup-linux-x86_64 2>&1 | tee linkage.log
+          if grep -E 'not found|undefined symbol' linkage.log; then exit 1; fi
+          # Run the same test binary outside the container without recompiling.
+          test_binary=$(jq -er 'select(.profile.test and .target.name == "simpledup" and .executable) | .executable' target/test-build.json)
+          "$test_binary"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simpledup-linux-x86_64
@@ -51,4 +67,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" simpledup-linux-x86_64 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "SimpleDup $GITHUB_REF_NAME" \
-            --notes 'Standalone Linux x86-64 executable. Run chmod +x simpledup-linux-x86_64 before launching. Start with a dry run to preview file changes.'
+            --notes 'Standalone Linux x86-64 executable built on Debian 13 and tested with glibc 2.39. Run chmod +x simpledup-linux-x86_64 before launching. Start with a dry run to preview file changes.'

@@ -8,7 +8,7 @@ SimpleDup is a Linux desktop app for deduplicating a quiet archive on Btrfs or e
 
 ## Launch
 
-The prebuilt Linux x64 binary requires glibc 2.43 or newer. On older distributions, build from source. To use the prebuilt binary, run these commands from your download folder.
+Starting with v0.1.2, the prebuilt Linux x64 binary requires **glibc 2.39 or newer**. Check your version with `getconf GNU_LIBC_VERSION`. On older distributions, build from source. To use the prebuilt binary, run these commands from your download folder.
 
 ```sh
 chmod +x simpledup-linux-x86_64
@@ -93,7 +93,7 @@ The last check requires a systemd user session. It changes the private scope of 
 
 ## Releases
 
-GitHub Actions tests and builds Linux x64 on `ubuntu-latest`. Push a version tag such as `v0.1.1` to publish the tested executable as the latest GitHub Release. The download link stays the same across versions.
+GitHub Actions builds and tests Linux x64 in a pinned Debian 13 container with Rust 1.96 and glibc 2.41. It checks the executable’s dynamic dependencies and reruns the compiled tests on Ubuntu 24.04 with glibc 2.39. Push a version tag such as `v0.1.2` to publish the tested executable as the latest GitHub Release. The download link stays the same across versions.
 
 ## License
 
