@@ -235,3 +235,109 @@ fn memory_stop_during_exchange() {
     assert_eq!(fs::read(d.join("deep/b")).unwrap(), b"abc");
     assert_eq!(go(d, Mode::Apply).held, 3);
 }
+
+#[test]
+fn minimum_size_is_inclusive_and_skips_content_reads() {
+    let dir = temp();
+    let root = dir.path();
+    for (name, len) in [
+        ("tiny", 99_999),
+        ("tiny2", 99_999),
+        ("exact", 100_000),
+        ("exact2", 100_000),
+    ] {
+        fs::File::create(root.join(name))
+            .unwrap()
+            .set_len(len)
+            .unwrap();
+    }
+    let s = Shared::default();
+    let config = Settings {
+        minimum_kb: 100,
+        ..Default::default()
+    };
+    let preview = run(root, config.clone(), Mode::Dry, &s).unwrap();
+    assert_eq!(
+        (preview.files, preview.matches, preview.amount),
+        (2, 1, 100_000)
+    );
+    assert_eq!(s.data.lock().unwrap().read, 200_000);
+    assert_eq!(s.data.lock().unwrap().skipped_small, 2);
+    drop(preview);
+    assert_eq!(settings(root).unwrap().minimum_kb, 0);
+    run(root, config, Mode::Apply, &Shared::default()).unwrap();
+    assert_eq!(settings(root).unwrap().minimum_kb, 100);
+    assert!(!root.join("tiny2").is_symlink());
+    assert_eq!(go(root, Mode::Dry).matches, 1);
+}
+
+#[test]
+fn paged_export_uses_escaped_relative_links() {
+    let dir = temp();
+    let root = dir.path().join("Media #1");
+    fs::create_dir(&root).unwrap();
+    let name = "A → <b> & #%.png";
+    for f in [name, "b.png", "c.png", "d.png"] {
+        fs::write(root.join(f), b"data").unwrap();
+    }
+    fs::File::open(root.join(name))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    let r = run(&root, Settings::default(), Mode::Dry, &Shared::default()).unwrap();
+    assert_eq!(r.total, 3);
+    let out = dir.path().join("reports");
+    assert!(r.export_to(&out, 0).is_err());
+    let index = r.export_to(&out, 2).unwrap();
+    let first = fs::read_to_string(&index).unwrap();
+    assert_eq!(first.matches("<article>").count(), 2);
+    assert!(first.contains("A → &lt;b&gt; &amp; #%.png"));
+    assert!(first.contains("../../Media%20%231/A%20%E2%86%92%20%3Cb%3E%20%26%20%23%25.png"));
+    assert!(first.contains("href=\"page-2.html\""));
+    assert!(first.contains("<template>"));
+    let second = fs::read_to_string(index.with_file_name("page-2.html")).unwrap();
+    assert_eq!(second.matches("<article>").count(), 1);
+    assert!(second.contains("href=\"index.html\""));
+    assert!(!index.with_file_name("page-3.html").exists());
+    drop(r);
+    assert!(!root.join(".simpledup/index.sqlite").exists());
+    assert!(index.is_file());
+    assert!(crate::report::reports_dir().unwrap().ends_with("reports"));
+}
+
+#[test]
+fn automatic_comparison_uses_quarantine_and_dry_run_does_not_replace_it() {
+    use crate::report::Report;
+    let dir = temp();
+    let d = dir.path();
+    sample(d);
+    go(d, Mode::Apply);
+    let report = Report::latest(d).unwrap().unwrap();
+    let pair = report.page(0).unwrap().pop().unwrap().pair.unwrap();
+    assert_eq!(pair.original, Path::new("a"));
+    assert_eq!(pair.duplicate, Path::new("deep/b"));
+    assert!(pair.second().starts_with(".simpledup/quarantine"));
+    assert!(!d.join(pair.second()).is_symlink());
+    assert_eq!(fs::read(d.join(pair.second())).unwrap(), b"abc");
+    let html = report.export_to(&d.join("reports"), 5).unwrap();
+    assert!(
+        fs::read_to_string(html)
+            .unwrap()
+            .contains(".simpledup/quarantine/")
+    );
+    let dry = run(d, Settings::default(), Mode::Dry, &Shared::default()).unwrap();
+    assert_eq!(dry.total, 0);
+    drop(dry);
+    assert_eq!(Report::latest(d).unwrap().unwrap().total, 1);
+}
+
+#[test]
+fn cancellation_is_distinct_from_scan_errors() {
+    let dir = temp();
+    let s = Shared::default();
+    s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let error = run(dir.path(), Settings::default(), Mode::Dry, &s)
+        .err()
+        .unwrap();
+    assert!(error.is::<Cancelled>());
+}

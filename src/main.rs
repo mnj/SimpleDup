@@ -1,5 +1,7 @@
 mod memory;
 mod ops;
+mod preview;
+mod report;
 mod scan;
 mod store;
 mod ui;

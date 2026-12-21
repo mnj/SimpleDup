@@ -14,6 +14,8 @@ rfd = "0.17"
 serde = {version="1",features=["derive"]}
 toml = "1"
 zbus = "5.19"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"

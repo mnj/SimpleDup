@@ -1,5 +1,8 @@
-use crate::{scan::*, store::*};
+use crate::report::size;
+use crate::{report::Report, scan::*, store::*};
+mod results;
 use eframe::egui::*;
+use results::Results;
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::Ordering},
@@ -36,20 +39,6 @@ fn card() -> Frame {
         .stroke(Stroke::new(1., EDGE))
         .corner_radius(14)
         .inner_margin(18)
-}
-fn size(n: u64) -> String {
-    let mut value = n as f64;
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] {
-        if value < 1024. {
-            return if unit == "B" {
-                format!("{n} B")
-            } else {
-                format!("{value:.1} {unit}")
-            };
-        }
-        value /= 1024.;
-    }
-    format!("{n} B")
 }
 fn logo(ui: &mut Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(35., 34.), Sense::hover());
@@ -94,14 +83,14 @@ struct App {
     resident_bytes: Option<u64>,
     root: Option<PathBuf>,
     exclusions: String,
+    minimum_kb: u64,
     dry: bool,
     tab: usize,
     shared: Arc<Shared>,
     job: Option<JoinHandle<anyhow::Result<Report>>>,
-    report: Option<Report>,
-    rows: Vec<String>,
-    offset: i64,
+    results: Results,
     error: String,
+    cancelled: bool,
     confirm: bool,
     started: Option<Instant>,
     elapsed: Duration,
@@ -118,24 +107,33 @@ impl App {
         let fallback = self.scope.partial(enabled);
         ui.horizontal_centered(|ui| {
             let text = if enabled {
-                "Protection on"
+                "Memory protection on"
             } else {
-                "Protection off"
+                "Memory protection off"
             };
             let button = Button::new(label(text, 13., if enabled { TEAL } else { SUB }))
                 .fill(CARD)
                 .corner_radius(8);
-            let active = self.job.is_none() && !waiting && self.root.is_some();
+            let active = self.job.is_none() && !waiting && self.root.is_some() && !self.results.previewing() && !self.results.exporting();
+            let mut tip = if waiting {
+                "Checking memory limits…".to_owned()
+            } else {
+                self.scope.summary(enabled)
+            };
+            if !waiting && !self.scope.note.is_empty() {
+                tip.push('\n');
+                tip.push_str(&self.scope.note);
+            }
+            tip.push_str(if active {
+                "\n\nClick to toggle memory protection for this master folder."
+            } else {
+                "\n\nSelect a folder and finish scanning, exporting or previewing to change memory protection."
+            });
             let response = ui
                 .add_enabled(active, button)
-                .on_disabled_hover_text("Select a folder and finish scanning to change protection.")
-                .on_hover_text("Toggle memory protection. Saved to this master folder.");
+                .on_disabled_hover_text(&tip)
+                .on_hover_text(&tip);
             if response.clicked() {
-                if self.report.as_ref().is_some_and(|r| r.scratch.is_some()) {
-                    self.report = None;
-                    self.rows.clear();
-                    self.shared = Arc::default();
-                }
                 match save_guard(self.root.as_ref().unwrap(), !enabled) {
                     Ok(()) => self.protect(!enabled),
                     Err(e) => self.error = format!("Could not save memory setting · {e:#}"),
@@ -143,23 +141,13 @@ impl App {
             }
             if waiting {
                 ui.label(label("Checking memory limits…", 13., SUB));
-            } else {
-                let desc = self.scope.summary(enabled);
-                let note = if self.scope.note.is_empty() {
-                    "Kernel limits shown only for this process’s own scope."
-                } else {
-                    &self.scope.note
-                };
-                ui.label(label(desc, 13., if fallback { WARN } else { SUB }))
-                    .on_hover_text(note);
-                if fallback {
-                    ui.label(label(
-                        if enabled { "Fallback" } else { "Check limits" },
-                        13.,
-                        WARN,
-                    ))
-                    .on_hover_text(note);
-                }
+            } else if fallback {
+                ui.label(label(
+                    if enabled { "Fallback" } else { "Check limits" },
+                    13.,
+                    WARN,
+                ))
+                .on_hover_text(&tip);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let usage = self.resident_bytes.map_or_else(
@@ -173,7 +161,8 @@ impl App {
     }
     fn choose(&mut self, path: PathBuf) {
         self.root = None;
-        self.report = None;
+        self.results.clear();
+        self.cancelled = false;
         self.confirm = false;
         let Ok(root) = path.canonicalize() else {
             self.error = "Cannot open this folder".into();
@@ -183,12 +172,11 @@ impl App {
             Ok(s) => {
                 self.protect(s.memory_protection);
                 self.exclusions = s.exclusions.join("\n");
-                self.root = Some(root);
+                self.minimum_kb = s.minimum_kb;
+                self.root = Some(root.clone());
                 self.error.clear();
                 self.confirm = false;
-                self.report = None;
-                self.rows.clear();
-                self.offset = 0;
+                self.results.reload(&root);
                 self.elapsed = Duration::ZERO;
                 self.shared = Arc::default();
             }
@@ -199,19 +187,19 @@ impl App {
         let Some(root) = self.root.clone() else {
             return;
         };
-        if self.job.is_some() || self.setup.is_some() {
+        if self.job.is_some() || self.setup.is_some() || self.results.exporting() {
             return;
         }
         self.shared = Arc::default();
-        self.report = None;
-        self.rows.clear();
-        self.offset = 0;
+        self.results.clear();
+        self.cancelled = false;
         self.error.clear();
         self.confirm = false;
         self.started = Some(Instant::now());
         self.tab = 0;
         let settings = Settings {
             memory_protection: !self.protection_off,
+            minimum_kb: self.minimum_kb,
             exclusions: self
                 .exclusions
                 .lines()
@@ -224,18 +212,8 @@ impl App {
             run(&root, settings, mode, &shared)
         }));
     }
-    fn page(&mut self, n: i64) {
-        if let Some(report) = &self.report {
-            match report.page(n) {
-                Ok(rows) => {
-                    self.rows = rows;
-                    self.offset = n;
-                }
-                Err(e) => self.error = e.to_string(),
-            }
-        }
-    }
     fn poll(&mut self, ctx: &Context) {
+        self.results.poll(ctx);
         if let Some(setup) = self.setup.as_ref() {
             ctx.request_repaint_after(Duration::from_millis(100));
             if setup.is_finished() {
@@ -260,9 +238,10 @@ impl App {
             self.started = None;
             match self.job.take().unwrap().join() {
                 Ok(Ok(r)) => {
-                    self.report = Some(r);
-                    self.page(0);
+                    self.results.load(r);
+                    self.tab = 1;
                 }
+                Ok(Err(e)) if e.is::<Cancelled>() => self.cancelled = true,
                 Ok(Err(e)) => self.error = format!("{e:#}"),
                 Err(_) => {
                     self.error =
@@ -290,7 +269,12 @@ impl App {
                     logo(ui);
                     ui.label(label("SimpleDup", 21., TEXT).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        for (i, s) in [(2, "Quarantine"), (1, "Exclusions"), (0, "Scan")] {
+                        for (i, s) in [
+                            (3, "Quarantine"),
+                            (2, "Exclusions"),
+                            (1, "Results"),
+                            (0, "Scan"),
+                        ] {
                             let selected = i == self.tab;
                             if ui
                                 .add(
@@ -326,7 +310,7 @@ impl App {
             .inner_margin(Margin::symmetric(36, 12));
         CentralPanel::default().frame(frame).show(ui, |ui| {
             ScrollArea::vertical()
-                .id_salt(("body", self.tab))
+                .id_salt(("body", self.tab, self.results.offset))
                 .show(ui, |ui| self.body(ui, busy, &p));
         });
     }
@@ -335,7 +319,8 @@ impl App {
         ui.add_space(8.);
         let (title, description) = match self.tab {
             0 => ("Disk scan", "Find duplicate files and keep one original."),
-            1 => (
+            1 => ("Results", "Review file pairs and export your report."),
+            2 => (
                 "Exclusions",
                 "Skip folders and files inside the selected root.",
             ),
@@ -347,13 +332,34 @@ impl App {
         ui.label(label(title, 30., TEXT).strong());
         ui.label(label(description, 15., SUB));
         ui.add_space(6.);
-        card().show(ui, |ui| self.folder(ui, busy));
+        if self.tab != 1 {
+            card().show(ui, |ui| self.folder(ui, busy || self.results.exporting()));
+        }
         if !self.error.is_empty() {
             ui.label(label(&self.error, 14., WARN));
         }
         match self.tab {
             0 => self.scan_view(ui, p, busy),
-            1 => {
+            1 => self.results.show(ui, busy),
+            2 => {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().interact_size.y = BUTTON_HEIGHT;
+                    ui.horizontal(|ui| {
+                        ui.label(label("Minimum file size", 15., TEXT));
+                        ui.add_enabled(
+                            self.root.is_some() && !busy,
+                            DragValue::new(&mut self.minimum_kb)
+                                .range(0..=1_000_000_000u64)
+                                .suffix(" kB"),
+                        );
+                    });
+                    ui.label(label(
+                        "Skip files smaller than this size. 1 kB = 1,000 bytes. Use 0 for all nonempty files.",
+                        13.,
+                        SUB,
+                    ));
+                });
                 ui.add_space(8.);
                 ui.label(label(
                     "One relative path per line, for example Photos/Exports or Projects/.git",
@@ -422,7 +428,8 @@ impl App {
                         self.shared.stop.store(true, Ordering::Relaxed);
                     }
                 } else {
-                    let active = self.root.is_some() && self.setup.is_none();
+                    let active =
+                        self.root.is_some() && self.setup.is_none() && !self.results.exporting();
                     ui.add_enabled_ui(active, |ui| {
                         let (name, mode) = if self.dry {
                             ("Preview scan", Mode::Dry)
@@ -445,55 +452,47 @@ impl App {
     }
     fn scan_view(&mut self, ui: &mut Ui, p: &Progress, busy: bool) {
         card().show(ui, |ui| self.controls(ui, busy));
-        ui.add_space(3.);
-        ui.columns(3, |cols| {
-            for (i, (s, v)) in [
-                ("Files indexed", p.count.to_string()),
-                ("Duplicates", p.matches.to_string()),
-                ("Duplicate data", size(p.amount)),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                card().show(&mut cols[i], |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(label(s, 13., SUB));
-                    ui.label(label(v, 24., if i == 2 { TEAL } else { TEXT }).strong());
+        if self.minimum_kb > 0 {
+            ui.label(label(
+                format!("Minimum file size  ·  {} kB", self.minimum_kb),
+                13.,
+                SUB,
+            ));
+        }
+        if !busy {
+            if self.cancelled {
+                ui.label(label("Scan cancelled", 16., SUB));
+            } else if self.results.available() {
+                ui.horizontal(|ui| {
+                    if btn(ui, "View results", false) {
+                        self.tab = 1;
+                    }
+                    if self.results.previewing() {
+                        ui.label(label("Starting a new scan closes this dry run.", 13., SUB));
+                    }
                 });
+            } else {
+                ui.label(label(
+                    "Run on a quiet disk. Results open when the scan finishes.",
+                    14.,
+                    SUB,
+                ));
             }
-        });
-        ui.add_space(4.);
-        let preview = self.report.as_ref().is_some_and(|r| r.scratch.is_some());
-        let status = if busy && self.shared.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let status = if self.shared.stop.load(Ordering::Relaxed) {
             "Stopping…"
-        } else if busy {
-            p.phase.as_str()
-        } else if preview {
-            "Preview complete"
-        } else if self.report.is_some() {
-            "Complete"
-        } else if !self.error.is_empty() {
-            "Stopped"
         } else {
-            "Ready"
+            &p.phase
         };
         ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(10., 10.), Sense::hover());
-            ui.painter().circle_filled(
-                r.center(),
-                4.,
-                if busy || self.report.is_some() {
-                    TEAL
-                } else {
-                    SUB
-                },
-            );
-            ui.label(label(status, 16., TEXT).strong());
+            ui.label(label(status, 16., TEAL));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(label(
                     format!(
-                        "{}    ·    {} read    ·    {}m {:02}s",
+                        "{}    ·    {} indexed    ·    {} read    ·    {}m {:02}s",
                         p.filesystem,
+                        p.count,
                         size(p.read),
                         self.elapsed.as_secs() / 60,
                         self.elapsed.as_secs() % 60
@@ -503,8 +502,17 @@ impl App {
                 ));
             });
         });
-        ui.label(label(format!("{} link repairs    ·    {} issues    ·    {} held in quarantine    ·    {} removed",p.repairs,p.issues,size(p.held),size(p.removed)),13.,SUB));
-        if busy {
+        if !p.current.as_os_str().is_empty() {
+            ui.add(Label::new(label(p.current.display().to_string(), 14., SUB)).truncate());
+        }
+        if p.skipped_small > 0 {
+            ui.label(label(
+                format!("{} files below minimum", p.skipped_small),
+                13.,
+                SUB,
+            ));
+        }
+        {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.), Sense::hover());
             ui.painter().rect_filled(r, 2., EDGE);
             let w = r.width() * 0.22;
@@ -526,46 +534,6 @@ impl App {
                 SUB,
             ));
         }
-        if self.report.is_some() {
-            ui.allocate_ui_with_layout(
-                vec2(ui.available_width(), BUTTON_HEIGHT),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.label(label(
-                        format!("Report  /  Page {}", self.offset / 100 + 1),
-                        14.,
-                        TEXT,
-                    ));
-                    if self.offset > 0 && btn(ui, "Previous", false) {
-                        self.page(self.offset - 100)
-                    }
-                    if self.rows.len() == 100 && btn(ui, "Next", false) {
-                        self.page(self.offset + 100)
-                    }
-                    if preview && btn(ui, "Close preview", false) {
-                        self.report = None;
-                        self.rows.clear();
-                        self.shared = Arc::default();
-                    }
-                },
-            );
-            if self.rows.is_empty() {
-                ui.label(label("No further changes or issues to show.", 14., SUB));
-            }
-            for row in &self.rows {
-                ui.label(label(row, 14., SUB));
-            }
-        } else if !p.recent.is_empty() {
-            for row in p.recent.iter().rev() {
-                ui.label(label(row, 14., SUB));
-            }
-        } else if !busy {
-            ui.label(label(
-                "File contents are compared only when needed. Run on a quiet disk.",
-                14.,
-                SUB,
-            ));
-        }
     }
     fn quarantine(&mut self, ui: &mut Ui, busy: bool, p: &Progress) {
         let Some(root) = &self.root else { return };
@@ -576,28 +544,31 @@ impl App {
         ui.set_width(ui.available_width());
         ui.label(label("Manual restoration", 18., TEXT).strong());
         ui.label(label("Copies are grouped by scan and original path. Remove the corresponding symlink before moving a copy back. Stop scans during restoration.",14.,SUB));
-        if self.report.is_some() {
+        if self.results.available() && !self.elapsed.is_zero() {
             ui.label(label(
                 format!("{} held at last check", size(p.held)),
                 14.,
                 TEAL,
             ));
         }
-        ui.add_enabled_ui(!busy && self.setup.is_none() && dir.is_dir(), |ui| {
-            ui.horizontal(|ui| {
-                if btn(ui, "Open folder", false) {
-                    match std::process::Command::new("xdg-open").arg(&dir).spawn() {
-                        Ok(mut child) => {
-                            std::thread::spawn(move || child.wait());
+        ui.add_enabled_ui(
+            !busy && self.setup.is_none() && !self.results.exporting() && dir.is_dir(),
+            |ui| {
+                ui.horizontal(|ui| {
+                    if btn(ui, "Open folder", false) {
+                        match std::process::Command::new("xdg-open").arg(&dir).spawn() {
+                            Ok(mut child) => {
+                                std::thread::spawn(move || child.wait());
+                            }
+                            Err(e) => self.error = e.to_string(),
                         }
-                        Err(e) => self.error = e.to_string(),
                     }
-                }
-                if btn(ui, "Empty quarantine…", false) {
-                    self.confirm = true;
-                }
-            });
-        });
+                    if btn(ui, "Empty quarantine…", false) {
+                        self.confirm = true;
+                    }
+                });
+            },
+        );
         if self.confirm {
             ui.label(label("Permanently delete verified quarantined copies? Changed or unverifiable files will be retained.",14.,WARN));
             ui.horizontal(|ui| {
@@ -682,6 +653,11 @@ fn memory_bar_fits_with_live_usage() {
             .collect();
         assert!(labels.iter().any(|g| g.text() == "RSS 2048.0 MiB"));
         assert!(labels.iter().all(|g| g.rows.len() == 1));
+        assert!(
+            labels
+                .iter()
+                .all(|g| !g.text().contains("MemoryHigh") && !g.text().contains("RSS guard"))
+        );
     }
 }
 
@@ -697,7 +673,7 @@ fn layout() {
     });
     output.textures_delta.clear();
     let mut app = App::default();
-    for tab in [0, 1, 2] {
+    for tab in [0, 1, 2, 3] {
         app.tab = tab;
         for (w, h) in [(940., 670.), (740., 580.)] {
             let mut output = ctx.run_ui(
@@ -712,4 +688,38 @@ fn layout() {
             assert!(!shapes.is_empty());
         }
     }
+}
+
+#[test]
+fn cancelling_keeps_scan_controls_in_place() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut app = App::default();
+    let position = |app: &mut App| {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(940., 670.))),
+                ..Default::default()
+            },
+            |ui| app.draw(ui),
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "Automatic" => Some(t.pos),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let before = position(&mut app);
+    let job = std::thread::spawn(|| Err(Cancelled.into()));
+    while !job.is_finished() {
+        std::thread::yield_now();
+    }
+    app.job = Some(job);
+    app.poll(&ctx);
+    assert!(app.cancelled && app.error.is_empty());
+    assert_eq!(before, position(&mut app));
 }

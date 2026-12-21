@@ -1,4 +1,4 @@
-use crate::{ops::*, store::*};
+use crate::{ops::*, report::Report, store::*};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{
     Connection as Db, OptionalExtension,
@@ -29,8 +29,17 @@ pub struct Progress {
     pub issues: u64,
     pub removed: u64,
     pub held: u64,
-    pub recent: std::collections::VecDeque<String>,
+    pub current: PathBuf,
+    pub skipped_small: u64,
 }
+#[derive(Debug)]
+pub struct Cancelled;
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Scan cancelled")
+    }
+}
+impl std::error::Error for Cancelled {}
 #[derive(Default)]
 pub struct Shared {
     pub data: Mutex<Progress>,
@@ -42,7 +51,7 @@ pub struct Shared {
 }
 impl Shared {
     pub fn checkpoint(&self, force: bool) -> Result<()> {
-        ensure!(!self.stop.load(Ordering::Relaxed), "Cancelled");
+        ensure!(!self.stop.load(Ordering::Relaxed), Cancelled);
         if !self.disabled.load(Ordering::Relaxed) {
             self.guard.lock().unwrap().check(force)?;
         }
@@ -63,20 +72,7 @@ pub struct Engine<'a> {
     pub dry: bool,
     pub shared: &'a Shared,
     excludes: Vec<PathBuf>,
-}
-pub struct Report {
-    pub file: PathBuf,
-    pub scratch: Option<Scratch>,
-    _preview_lock: Option<File>,
-}
-impl Report {
-    pub fn page(&self, offset: i64) -> Result<Vec<String>> {
-        let db = db(&self.file, true)?;
-        let mut st = db.prepare("SELECT msg FROM report WHERE id>? ORDER BY id LIMIT 100")?;
-        Ok(st
-            .query_map([offset], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?)
-    }
+    pub minimum_bytes: u64,
 }
 pub fn run(root: &Path, settings: Settings, mode: Mode, shared: &Shared) -> Result<Report> {
     shared
@@ -121,13 +117,23 @@ pub fn run(root: &Path, settings: Settings, mode: Mode, shared: &Shared) -> Resu
         base.metadata()?.dev() == dev,
         "Catalog must be on the selected disk"
     );
-    let excludes = settings
+    let mut excludes = settings
         .exclusions
         .iter()
         .map(PathBuf::from)
         .collect::<Vec<_>>();
     for p in &excludes {
         safe(p)?;
+    }
+    // A portable installation may keep exports inside its scan root.
+    if let Ok(reports) = crate::report::reports_dir()
+        && let Ok(rel) = reports.strip_prefix(&root)
+    {
+        ensure!(
+            !rel.as_os_str().is_empty(),
+            "Choose a folder other than the reports directory"
+        );
+        excludes.push(rel.to_owned());
     }
     let scratch = Scratch::new(&base)?;
     let file = if dry {
@@ -165,7 +171,8 @@ pub fn run(root: &Path, settings: Settings, mode: Mode, shared: &Shared) -> Resu
     }
     shared.checkpoint(true)?;
     c.execute_batch(SCHEMA)?;
-    c.execute_batch("DELETE FROM report; DELETE FROM dirs;")?;
+    crate::report::reset(&c)?;
+    c.execute_batch("DELETE FROM dirs;")?;
     let e = Engine {
         root,
         dev,
@@ -174,6 +181,7 @@ pub fn run(root: &Path, settings: Settings, mode: Mode, shared: &Shared) -> Resu
         dry,
         shared,
         excludes,
+        minimum_bytes: settings.minimum_kb.saturating_mul(1000),
     };
     if dry {
         let pending: i64 = e.c.query_row(
@@ -212,12 +220,8 @@ pub fn run(root: &Path, settings: Settings, mode: Mode, shared: &Shared) -> Resu
         |r| r.get(0),
     )?;
     e.progress().held = held;
-    drop(e);
-    Ok(Report {
-        file,
-        scratch: dry.then_some(scratch),
-        _preview_lock: dry.then_some(lock),
-    })
+    e.progress().current.clear();
+    Report::finish(&e, mode, file, dry.then_some(scratch), dry.then_some(lock))
 }
 
 const BLOCK: usize = 1024 * 1024;
@@ -234,11 +238,6 @@ impl Engine<'_> {
     }
     pub fn log(&self, s: String) -> Result<()> {
         self.c.execute("INSERT INTO report(msg) VALUES(?)", [&s])?;
-        let mut g = self.progress();
-        if g.recent.len() >= 40 {
-            g.recent.pop_front();
-        }
-        g.recent.push_back(s);
         Ok(())
     }
     pub fn warn(&self, s: String) -> Result<()> {
@@ -298,6 +297,10 @@ impl Engine<'_> {
                 if m.dev() != self.dev {
                     continue;
                 }
+                if m.is_file() && m.len() < self.minimum_bytes {
+                    self.progress().skipped_small += 1;
+                    continue;
+                }
                 if m.is_dir() {
                     if mountpoint(&entry.path())? {
                         continue;
@@ -320,7 +323,9 @@ impl Engine<'_> {
                         m.mtime_nsec(),
                         self.run
                     ])?;
-                    self.progress().count += 1;
+                    let mut progress = self.progress();
+                    progress.count += 1;
+                    progress.current = p;
                 }
                 pending += 1;
                 if pending == 4096 {
@@ -333,6 +338,7 @@ impl Engine<'_> {
         Ok(())
     }
     fn open(&self, p: &Path) -> Result<File> {
+        self.progress().current = p.to_owned();
         let f = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -431,12 +437,18 @@ impl Engine<'_> {
             g.matches += 1;
             g.amount += size;
         }
-        self.log(format!(
-            "{}   {} → {}",
-            if self.dry { "Would link" } else { "Linked" },
-            b.0.display(),
-            a.0.display()
-        ))
+        let stage = (!self.dry).then(|| self.quarantine_path(&b.0));
+        self.c.execute(
+            "INSERT INTO report(msg,original,duplicate,stage,size) VALUES(?,?,?,?,?)",
+            params![
+                if self.dry { "Would link" } else { "Linked" },
+                bytes(&a.0),
+                bytes(&b.0),
+                stage.as_deref().map(bytes),
+                size
+            ],
+        )?;
+        Ok(())
     }
     fn groups(&self) -> Result<()> {
         let mut last = 0u64;

@@ -19,6 +19,7 @@ use std::{
 #[serde(default)]
 pub struct Settings {
     pub exclusions: Vec<String>,
+    pub minimum_kb: u64,
     pub memory_protection: bool,
 }
 
@@ -26,6 +27,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             exclusions: vec![],
+            minimum_kb: 0,
             memory_protection: true,
         }
     }
@@ -233,5 +235,4 @@ CREATE TABLE IF NOT EXISTS links(p BLOB PRIMARY KEY,target BLOB,hash BLOB,stamp 
 CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY, p BLOB, target BLOB, hash BLOB, stage BLOB UNIQUE, old BLOB, state TEXT,size INTEGER);
 CREATE TABLE IF NOT EXISTS dirs(id INTEGER PRIMARY KEY,p BLOB);
 CREATE TABLE IF NOT EXISTS diff(a BLOB PRIMARY KEY,b BLOB,sa BLOB,sb BLOB);
-CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY,msg TEXT);
 ";

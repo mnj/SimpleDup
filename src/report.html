@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleDup results</title>
+<style>
+:root{color-scheme:dark;background:#161719;color:#f2f2ef;font:16px/1.55 system-ui}
+main{width:min(94%,64rem);margin:3rem auto;overflow-wrap:anywhere}
+header div,summary,a{color:#96e1c7}
+h1{font-size:clamp(1.6rem,4vw,2.4rem);line-height:1.15;letter-spacing:-.04em}
+p,strong{color:#b4bac2;font-size:.92rem}
+article{background:#202225;border:1px solid #36393d;border-radius:12px;padding:1rem 1.3rem;margin:.75rem 0}
+a{display:block;width:fit-content;padding:.18rem 0;text-underline-offset:.2rem}
+nav,.pair{display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap;margin:1.5rem 0}
+summary{cursor:pointer;margin-top:.7rem} .pair>div{flex:1 1 16rem;min-width:0}
+img,video,audio{display:block;width:100%;max-height:55vh;object-fit:contain;margin-top:.45rem}
+</style>
+<script>
+document.addEventListener('toggle',event=>{
+  const details=event.target;
+  if(details.tagName!=='DETAILS')return;
+  if(details.open)details.append(details.querySelector('template').content.cloneNode(true));
+  else details.querySelector('.pair')?.remove();
+},true);
+</script>
+</head><body><main>

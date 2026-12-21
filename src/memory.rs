@@ -198,7 +198,7 @@ impl Scope {
         };
         let show = |n: Option<u64>| n.map_or_else(|| "off".into(), |x| format!("{} MiB", x / MIB));
         format!(
-            "{app}  ·  MemoryHigh {}  ·  MemoryMax {}",
+            "{app}\nMemoryHigh {}\nMemoryMax {}",
             show(self.high),
             show(self.max)
         )

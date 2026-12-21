@@ -76,6 +76,9 @@ impl Engine<'_> {
         );
         Ok(abs)
     }
+    pub fn quarantine_path(&self, p: &Path) -> PathBuf {
+        Path::new(".simpledup/quarantine").join(&self.run).join(p)
+    }
     pub fn install(
         &self,
         p: &Path,
@@ -118,7 +121,7 @@ impl Engine<'_> {
             dir.push(part);
             private_dir(&self.root.join(&dir))?;
         }
-        let stage = dir.join(p.file_name().unwrap());
+        let stage = self.quarantine_path(p);
         let s = self.checked(&stage)?;
         ensure!(s.symlink_metadata().is_err(), "Quarantine path occupied");
         let link = relative(p, target);
