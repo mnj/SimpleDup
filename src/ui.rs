@@ -14,6 +14,7 @@ const TEXT: Color32 = Color32::from_rgb(242, 242, 239);
 const SUB: Color32 = Color32::from_rgb(168, 173, 181);
 const TEAL: Color32 = Color32::from_rgb(150, 225, 199);
 const WARN: Color32 = Color32::from_rgb(255, 172, 140);
+const BUTTON_HEIGHT: f32 = 36.;
 fn label(s: impl Into<String>, size: f32, col: Color32) -> RichText {
     RichText::new(s).size(size).color(col)
 }
@@ -24,7 +25,7 @@ fn btn(ui: &mut Ui, s: &str, primary: bool) -> bool {
             .fill(bg)
             .stroke(Stroke::NONE)
             .corner_radius(9)
-            .min_size(vec2(112., 36.)),
+            .min_size(vec2(112., BUTTON_HEIGHT)),
     )
     .on_hover_cursor(CursorIcon::PointingHand)
     .clicked()
@@ -63,6 +64,14 @@ fn logo(ui: &mut Ui) {
     }
 }
 fn style(ctx: &Context) {
+    // The bundled proportional fonts lack the right arrow used in report paths.
+    let mut fonts = FontDefinitions::default();
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .push("Hack".into());
+    ctx.set_fonts(fonts);
     ctx.set_visuals(Visuals::dark());
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = vec2(10., 10.);
@@ -503,24 +512,28 @@ impl App {
             ));
         }
         if self.report.is_some() {
-            ui.horizontal(|ui| {
-                ui.label(label(
-                    format!("Report  /  Page {}", self.offset / 100 + 1),
-                    14.,
-                    TEXT,
-                ));
-                if self.offset > 0 && btn(ui, "Previous", false) {
-                    self.page(self.offset - 100)
-                }
-                if self.rows.len() == 100 && btn(ui, "Next", false) {
-                    self.page(self.offset + 100)
-                }
-                if preview && btn(ui, "Close preview", false) {
-                    self.report = None;
-                    self.rows.clear();
-                    self.shared = Arc::default();
-                }
-            });
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), BUTTON_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.label(label(
+                        format!("Report  /  Page {}", self.offset / 100 + 1),
+                        14.,
+                        TEXT,
+                    ));
+                    if self.offset > 0 && btn(ui, "Previous", false) {
+                        self.page(self.offset - 100)
+                    }
+                    if self.rows.len() == 100 && btn(ui, "Next", false) {
+                        self.page(self.offset + 100)
+                    }
+                    if preview && btn(ui, "Close preview", false) {
+                        self.report = None;
+                        self.rows.clear();
+                        self.shared = Arc::default();
+                    }
+                },
+            );
             if self.rows.is_empty() {
                 ui.label(label("No further changes or issues to show.", 14., SUB));
             }
@@ -624,6 +637,13 @@ pub fn launch() -> eframe::Result {
 fn layout() {
     let ctx = Context::default();
     style(&ctx);
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        assert!(
+            ui.ctx()
+                .fonts_mut(|fonts| fonts.has_glyph(&FontId::proportional(14.), '→'))
+        );
+    });
+    output.textures_delta.clear();
     let mut app = App::default();
     for tab in [0, 1, 2] {
         app.tab = tab;
