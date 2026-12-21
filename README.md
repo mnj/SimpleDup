@@ -2,7 +2,18 @@
 
 SimpleDup is a Linux desktop app for deduplicating a quiet archive on Btrfs or ext4. It uses Rust, egui, SQLite and BLAKE3. Run it as the user who owns the archive.
 
+[Website](https://mnj.github.io/SimpleDup/) · [Download the latest Linux x64 build](https://github.com/mnj/SimpleDup/releases/latest/download/simpledup-linux-x86_64)
+
 ## Launch
+
+For the prebuilt binary, run these commands from your download folder.
+
+```sh
+chmod +x simpledup-linux-x86_64
+./simpledup-linux-x86_64
+```
+
+### Build from source
 
 Open `target/release/simpledup` directly or run the following from the project directory.
 
@@ -75,3 +86,11 @@ cargo test --locked -- --exact memory::live_user_scope --ignored --nocapture
 ```
 
 The last check requires a systemd user session. It changes the private scope of the test process only. Filesystem tests create disposable directories inside the project directory. The large catalog test measures peak resident memory for a synthetic database and preview, without the desktop renderer.
+
+## Releases
+
+GitHub Actions tests and builds Linux x64 on `ubuntu-latest`. Push a version tag such as `v0.1.0` to publish the tested executable as the latest GitHub Release. The download link stays the same across versions.
+
+## License
+
+SimpleDup is dedicated to the public domain under [the Unlicense](LICENSE). Dependencies retain their own licenses.

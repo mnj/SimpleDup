@@ -1,0 +1,54 @@
+name: Linux x64
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test the release binary
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable build --release --locked
+          cargo +stable test --release --locked
+          cp target/release/simpledup simpledup-linux-x86_64
+          file simpledup-linux-x86_64 | grep 'ELF 64-bit.*x86-64'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simpledup-linux-x86_64
+          path: simpledup-linux-x86_64
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simpledup-linux-x86_64
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" simpledup-linux-x86_64 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "SimpleDup $GITHUB_REF_NAME" \
+            --notes 'Standalone Linux x86-64 executable. Run chmod +x simpledup-linux-x86_64 before launching. Start with a dry run to preview file changes.'
