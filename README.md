@@ -4,11 +4,11 @@ SimpleDup is a Linux desktop app for deduplicating a quiet archive on Btrfs or e
 
 [Website](https://mnj.github.io/SimpleDup/) · [Download the latest Linux x64 build](https://github.com/mnj/SimpleDup/releases/latest/download/simpledup-linux-x86_64)
 
-![SimpleDup dry run showing four duplicates totaling 1.2 GiB in a sample media archive](docs/simpledup.png)
+![SimpleDup dry run showing four duplicates totaling 1.2 GiB and live memory usage in the bottom bar](docs/simpledup.png)
 
 ## Launch
 
-The v0.1.0 Linux x64 binary requires glibc 2.43 or newer. On older distributions, build from source. To use the prebuilt binary, run these commands from your download folder.
+The prebuilt Linux x64 binary requires glibc 2.43 or newer. On older distributions, build from source. To use the prebuilt binary, run these commands from your download folder.
 
 ```sh
 chmod +x simpledup-linux-x86_64
@@ -67,7 +67,9 @@ To restore a file manually, stop scanning, open the relevant quarantine folder a
 
 ## Memory protection
 
-The bottom bar shows the active limits. Select a master folder and click **Protection on** or **Protection off** to change the setting. The choice is saved immediately on that disk. Without a folder, the default is on. Passing the folder at launch applies its saved choice immediately.
+The bottom bar shows SimpleDup’s current resident memory (RSS) in MiB alongside the active limits. The reading updates every second, even with protection off.
+
+Select a master folder and click **Protection on** or **Protection off** to change the setting. The choice is saved immediately on that disk. Without a folder, the default is on. Passing the folder at launch applies its saved choice immediately.
 
 | Layer | Default | Behavior |
 | --- | ---: | --- |
@@ -91,7 +93,7 @@ The last check requires a systemd user session. It changes the private scope of 
 
 ## Releases
 
-GitHub Actions tests and builds Linux x64 on `ubuntu-latest`. Push a version tag such as `v0.1.0` to publish the tested executable as the latest GitHub Release. The download link stays the same across versions.
+GitHub Actions tests and builds Linux x64 on `ubuntu-latest`. Push a version tag such as `v0.1.1` to publish the tested executable as the latest GitHub Release. The download link stays the same across versions.
 
 ## License
 

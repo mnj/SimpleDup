@@ -91,6 +91,7 @@ struct App {
     scope: crate::memory::Scope,
     setup: Option<JoinHandle<crate::memory::Scope>>,
     next_check: Option<Instant>,
+    resident_bytes: Option<u64>,
     root: Option<PathBuf>,
     exclusions: String,
     dry: bool,
@@ -160,6 +161,14 @@ impl App {
                     .on_hover_text(note);
                 }
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let usage = self.resident_bytes.map_or_else(
+                    || "RSS unavailable".to_owned(),
+                    |bytes| format!("RSS {:.1} MiB", bytes as f64 / 1_048_576.),
+                );
+                ui.label(label(usage, 13., TEAL).strong())
+                    .on_hover_text("SimpleDup’s current resident memory, sampled once a second. Kernel limits also account for other memory such as file cache.");
+            });
         });
     }
     fn choose(&mut self, path: PathBuf) {
@@ -233,11 +242,17 @@ impl App {
                 self.scope = self.setup.take().unwrap().join().unwrap_or_default();
                 self.next_check = None;
             }
-        } else if self.next_check.is_none_or(|t| Instant::now() >= t) {
-            self.scope.refresh();
-            self.next_check = Some(Instant::now() + Duration::from_secs(3));
         }
-        ctx.request_repaint_after(Duration::from_secs(3));
+        let now = Instant::now();
+        let next_check = self.next_check.get_or_insert(now);
+        if now >= *next_check {
+            self.resident_bytes = crate::memory::rss().ok();
+            if self.setup.is_none() {
+                self.scope.refresh();
+            }
+            *next_check = now + Duration::from_secs(1);
+        }
+        ctx.request_repaint_after(*next_check - now);
         if let Some(t) = self.started {
             self.elapsed = t.elapsed()
         }
@@ -631,6 +646,43 @@ pub fn launch() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[test]
+fn memory_bar_fits_with_live_usage() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut app = App::default();
+    for (off, limits) in [(false, true), (false, false), (true, false), (true, true)] {
+        app.protection_off = off;
+        app.next_check = None;
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(740. - 72., 38.))),
+                ..Default::default()
+            },
+            |ui| {
+                app.poll(ui.ctx());
+                assert!(app.resident_bytes.is_some_and(|rss| rss > 0));
+                app.scope.high = limits.then_some(1792 << 20);
+                app.scope.max = limits.then_some(2048 << 20);
+                app.resident_bytes = Some(2048 << 20);
+                app.memory_bar(ui);
+                assert!(ui.min_rect().width() <= 668. && ui.min_rect().height() <= 38.);
+            },
+        );
+        output.textures_delta.clear();
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(&t.galley),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.iter().any(|g| g.text() == "RSS 2048.0 MiB"));
+        assert!(labels.iter().all(|g| g.rows.len() == 1));
+    }
 }
 
 #[test]

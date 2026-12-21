@@ -20,7 +20,7 @@ fn parse_rss(s: &str) -> Option<u64> {
     let kb = fields.next()?.parse::<u64>().ok()?;
     (fields.next()? == "kB").then_some(kb.checked_mul(1024)?)
 }
-fn rss() -> Result<u64> {
+pub(crate) fn rss() -> Result<u64> {
     parse_rss(&fs::read_to_string("/proc/self/status")?)
         .context("Cannot read resident memory usage")
 }
@@ -198,7 +198,7 @@ impl Scope {
         };
         let show = |n: Option<u64>| n.map_or_else(|| "off".into(), |x| format!("{} MiB", x / MIB));
         format!(
-            "{app}    ·    MemoryHigh {}    ·    MemoryMax {}",
+            "{app}  ·  MemoryHigh {}  ·  MemoryMax {}",
             show(self.high),
             show(self.max)
         )
