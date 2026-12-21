@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="420" viewBox="0 0 460 420">
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#57d8ae" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#57d8ae" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="0.8" y2="1">
+      <stop stop-color="#25473e"/>
+      <stop offset="1" stop-color="#152a28"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0.75" y2="1">
+      <stop stop-color="#c1f7dc"/>
+      <stop offset="1" stop-color="#65c6a4"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#467967"/>
+      <stop offset=".5" stop-color="#457768"/>
+      <stop offset=".55" stop-color="#27463f"/>
+      <stop offset="1" stop-color="#30584b"/>
+    </linearGradient>
+    <path id="face" d="M66 142Q48 132 66 122L224 37Q240 28 256 37L414 122Q432 132 414 142L256 227Q240 236 224 227Z"/>
+    <path id="lip" d="M57 132V149Q57 154 66 159L224 244Q240 253 256 244L414 159Q423 154 423 149V132"/>
+    <g id="layer" stroke="#7ad5b2" stroke-linejoin="round">
+      <use href="#lip" fill="#162927"/>
+      <use href="#face" fill="url(#glass)"/>
+      <path d="M90 164l34 18m8 4 6 3M350 184l45-24" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <pattern id="grid" width="36" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 0L36 20M36 0L0 20" fill="none" stroke="#7ad5b2" opacity=".17" stroke-width=".7"/>
+    </pattern>
+    <radialGradient id="fade"><stop offset=".5" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
+    <mask id="mask"><rect width="460" height="420" fill="url(#fade)"/></mask>
+  </defs>
+  <rect width="460" height="420" fill="url(#grid)" mask="url(#mask)"/>
+  <ellipse cx="240" cy="210" rx="220" ry="208" fill="url(#glow)"/>
+  <use href="#layer" y="130" opacity=".72"/>
+  <use href="#layer" y="65"/>
+  <g stroke="#baf8da" stroke-width="1.25">
+    <use href="#lip" fill="url(#edge)"/>
+    <use href="#face" fill="url(#top)"/>
+    <path d="M90 164l34 18m8 4 6 3M350 184l45-24" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(240 132) scale(1 .54)" fill="none" stroke="#286b59">
+    <circle r="112" fill="#92dcbf" stroke-width="2.5"/>
+    <circle r="104"/><circle r="98"/><circle r="92"/><circle r="86"/><circle r="80"/><circle r="74"/><circle r="68"/>
+    <circle r="62"/><circle r="56"/><circle r="50"/><circle r="44"/>
+    <circle r="36" stroke-width="2"/><circle r="26" fill="#3c816b"/><circle r="12" fill="#b8f1d6"/>
+    <g fill="#286b59"><circle cx="-144" r="4"/><circle cx="144" r="4"/><circle cy="-144" r="4"/><circle cy="144" r="4"/></g>
+    <path d="M-78 102L-27 53L53 42L-12 75L-62 116Z" fill="#cef9df" stroke-width="3"/>
+    <circle cx="-70" cy="109" r="18" fill="#91dabc" stroke-width="3"/><circle cx="-70" cy="109" r="8" fill="#286b59"/>
+  </g>
+</svg>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SimpleDup — File deduplication for Linux</title>
+  <meta name="description" content="Find duplicate files on Linux, keep one original and replace the other copies with relative symlinks. Preview changes and quarantine copies before removing them.">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="mark.svg" alt="" width="34" height="34">SimpleDup</div>
+    <nav><a href="https://github.com/mnj/SimpleDup#readme">Guide</a>
+      <a href="https://github.com/mnj/SimpleDup">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <div class="eyebrow">Linux x64 &nbsp; / &nbsp; Btrfs + ext4</div>
+        <h1>Keep one copy.<br><em>Keep every path.</em></h1>
+        <p>SimpleDup finds duplicate files on your disk and replaces extra copies with relative symlinks. Your files stay accessible from their original locations.</p>
+        <div class="links">
+          <a class="download" href="https://github.com/mnj/SimpleDup/releases/latest/download/simpledup-linux-x86_64">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download for Linux x64
+          </a>
+          <a href="https://github.com/mnj/SimpleDup/releases/latest">Latest release <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <img class="art" src="layers.svg" width="460" height="420" alt="">
+    </section>
+    <section class="details" aria-label="Using SimpleDup">
+      <div>
+        <h2>Run the download</h2>
+        <p>Open a terminal in your download folder. No installer needed.</p>
+        <div class="terminal">
+          <pre><code id="commands">chmod +x simpledup-linux-x86_64
+./simpledup-linux-x86_64</code></pre>
+          <button type="button" aria-live="polite" hidden>Copy</button>
+        </div>
+      </div>
+      <div>
+        <h2>Start with a dry run</h2>
+        <p>Preview the matches, then choose <strong>Scan &amp; link</strong> to apply them. Edits through a link change the shared original. Extra copies stay in quarantine until you empty it.</p>
+      </div>
+    </section>
+  </main>
+  <footer><span>SimpleDup</span><a href="https://github.com/mnj/SimpleDup/blob/main/LICENSE">Public domain · The Unlicense</a></footer>
+  <script>
+    const button = document.querySelector('button');
+    if (navigator.clipboard) {
+      button.hidden = false;
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(document.querySelector('#commands').textContent);
+          button.textContent = 'Copied';
+        } catch {
+          button.textContent = 'Copy manually';
+        }
+        setTimeout(() => { button.textContent = 'Copy'; }, 2200);
+      };
+    }
+  </script>
+</body>
+</html>

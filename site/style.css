@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  --mint:#9be6c5;
+  --line:#2c3334;
+  background:#101415;
+  color:#f3f5ef;
+  font:16px/1.6 system-ui,sans-serif;
+}
+* { box-sizing:border-box }
+body { margin:auto; width:min(1120px,88%) }
+header,footer,.brand,nav,.links,.download,.terminal { display:flex; align-items:center }
+header,footer,.terminal { justify-content:space-between }
+header { height:92px; border-bottom:1px solid var(--line) }
+.brand { gap:11px; font-size:22px; font-weight:650; letter-spacing:-.8px }
+nav,.links { gap:28px; font-size:15px; font-weight:550 }
+a { color:inherit; text-decoration:none }
+a:hover,button:hover { color:var(--mint) }
+:focus-visible { outline:3px solid #fff; outline-offset:5px }
+.hero,.details { display:grid; align-items:center }
+.hero { grid-template-columns:57% 43%; padding:clamp(54px,7vw,100px) 0 }
+.art { width:100%; height:auto }
+.eyebrow { color:var(--mint); font:600 13px ui-monospace,monospace; text-transform:uppercase; letter-spacing:1.6px }
+h1 { font-size:clamp(38px,5.9vw,79px); line-height:1.04; letter-spacing:-.064em; margin:24px 0 22px; font-weight:650 }
+em { color:var(--mint); font-style:normal }
+p { color:#b5bfc0; margin:0 }
+.hero p { max-width:510px; font-size:clamp(17px,1.45vw,20px) }
+.links { flex-wrap:wrap; margin-top:32px }
+.download { background:var(--mint); color:#10251c; padding:15px 20px; border-radius:11px; gap:10px; font-weight:700 }
+.download:hover { background:#b9ffdd; color:#08190f }
+.details { grid-template-columns:1fr 1fr; align-items:start; gap:9%; padding:42px 0 50px; border-top:1px solid var(--line) }
+h2 { font-size:23px; letter-spacing:-.7px; font-weight:600; margin:0 0 9px }
+strong { color:#f3f5ef; font-weight:550 }
+.terminal { background:#191f20; border:1px solid var(--line); padding:15px 18px; border-radius:10px; margin-top:18px; flex-wrap:wrap; gap:8px }
+pre { margin:0; color:var(--mint); font:14px/1.75 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+button { font:inherit; font-size:13px; color:#dae4e3; background:none; border:1px solid #445354; border-radius:7px; padding:4px 10px; cursor:pointer }
+footer { border-top:1px solid var(--line); color:#a0adae; padding:24px 0 34px; font-size:14px }
+@media(max-width:850px) {
+  .hero,.details { grid-template-columns:1fr; gap:34px }
+  .art { width:min(76%,330px); justify-self:center }
+  .hero { padding:50px 0 26px; gap:16px }
+  h1 { font-size:clamp(35px,10.6vw,68px) }
+  header { height:76px }
+  nav,.links { gap:14px; font-size:14px }
+  .brand { font-size:19px; gap:6px }
+  .links { gap:18px }
+  footer,pre { font-size:12px }
+}
