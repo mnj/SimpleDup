@@ -1,0 +1,21 @@
+[package]
+name = "simpledup"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+libc = "0.2"
+rusqlite = {version="0.32",features=["backup","bundled"]}
+eframe = {version="0.36.2",default-features=false,features=["glow","default_fonts","wayland","x11"]}
+rfd = "0.17"
+serde = {version="1",features=["derive"]}
+toml = "1"
+zbus = "5.19"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
