@@ -4,6 +4,8 @@ SimpleDup is a Linux desktop app for deduplicating a quiet archive on Btrfs or e
 
 [Website](https://mnj.github.io/SimpleDup/) · [Download the latest Linux x64 build](https://github.com/mnj/SimpleDup/releases/latest/download/simpledup-linux-x86_64)
 
+![SimpleDup dry run showing four duplicates totaling 1.2 GiB in a sample media archive](docs/simpledup.png)
+
 ## Launch
 
 The v0.1.0 Linux x64 binary requires glibc 2.43 or newer. On older distributions, build from source. To use the prebuilt binary, run these commands from your download folder.
