@@ -129,9 +129,9 @@ impl Results {
             ui.add(
                 Label::new(label(
                     format!(
-                        "{}   ·   Minimum {} kB",
+                        "{}   ·   Minimum file size   ·   {}",
                         report.root.display(),
-                        report.minimum / 1000
+                        minimum_label(report.minimum / 1000)
                     ),
                     13.,
                     SUB,
@@ -144,7 +144,16 @@ impl Results {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!self.exporting(), |ui| {
                     ui.label(label("Rows per HTML page", 14., SUB));
-                    ui.add(DragValue::new(&mut self.per_file).range(1..=MAX_EXPORT));
+                    preset_menu(
+                        ui,
+                        "Custom rows",
+                        100.,
+                        &mut self.per_file,
+                        &[
+                            1, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, MAX_EXPORT,
+                        ],
+                        |rows| rows.to_string(),
+                    );
                     if btn(ui, "Export HTML", true) {
                         let report = report.clone();
                         let limit = self.per_file;
@@ -325,7 +334,12 @@ impl Comparison {
                         col.image((tex.id(), extent));
                     }
                     Some(Err(message)) => {
-                        col.label(label(message, 14., WARN));
+                        ScrollArea::vertical()
+                            .id_salt(("preview_error", i))
+                            .max_height(extent.y)
+                            .show(col, |ui| {
+                                ui.add(Label::new(label(message, 14., WARN)).wrap());
+                            });
                     }
                     None => {
                         col.spinner();

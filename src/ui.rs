@@ -1,5 +1,6 @@
 use crate::report::size;
 use crate::{report::Report, scan::*, store::*};
+mod diagnostics;
 mod results;
 use eframe::egui::*;
 use results::Results;
@@ -33,6 +34,130 @@ fn btn(ui: &mut Ui, s: &str, primary: bool) -> bool {
     .on_hover_cursor(CursorIcon::PointingHand)
     .clicked()
 }
+fn diagnostics_button(ui: &mut Ui) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.), Sense::click());
+    response
+        .widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), "Diagnostics"));
+    let active = response.hovered() || response.has_focus();
+    let bg = if active { EDGE } else { CARD };
+    ui.painter().rect_filled(rect, 8., bg);
+    let points = [
+        (-10., 0.),
+        (-5., 0.),
+        (-2., -8.),
+        (2., 8.),
+        (5., 0.),
+        (10., 0.),
+    ]
+    .map(|(x, y)| rect.center() + vec2(x, y));
+    ui.painter().add(Shape::line(
+        points.to_vec(),
+        Stroke::new(1.8, if active { TEAL } else { TEXT }),
+    ));
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Diagnostics")
+        .clicked()
+}
+
+const MINIMUM_PRESETS: &[u64] = &[
+    0,
+    1,
+    10,
+    50,
+    100,
+    250,
+    500,
+    1_000,
+    2_000,
+    5_000,
+    10_000,
+    25_000,
+    50_000,
+    100_000,
+    250_000,
+    500_000,
+    1_000_000,
+    2_000_000,
+    5_000_000,
+    10_000_000,
+    50_000_000,
+    100_000_000,
+    500_000_000,
+    1_000_000_000,
+];
+
+fn minimum_label(kb: u64) -> String {
+    if kb == 0 {
+        return "All nonempty files".into();
+    }
+    for (factor, unit) in [(1_000_000_000, "TB"), (1_000_000, "GB"), (1_000, "MB")] {
+        if kb.is_multiple_of(factor) {
+            return format!("{} {unit}", kb / factor);
+        }
+    }
+    format!("{kb} kB")
+}
+
+fn preset_menu<T: Copy + Ord + ToString + std::str::FromStr>(
+    ui: &mut Ui,
+    custom_label: &str,
+    width: f32,
+    value: &mut T,
+    presets: &[T],
+    display: impl Fn(T) -> String,
+) {
+    let draft_id = ui.make_persistent_id((custom_label, "custom"));
+    let menu = ComboBox::from_id_salt(custom_label)
+        .width(width)
+        .height(300.)
+        .selected_text(display(*value))
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            ui.spacing_mut().interact_size.y = 24.;
+            for &preset in presets {
+                if ui
+                    .selectable_value(value, preset, display(preset))
+                    .clicked()
+                {
+                    ui.close();
+                }
+            }
+            ui.separator();
+            let min = presets[0];
+            let max = presets[presets.len() - 1];
+            ui.label(format!(
+                "{custom_label} ({}–{})",
+                min.to_string(),
+                max.to_string()
+            ));
+            let mut draft = ui
+                .data_mut(|d| d.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| value.to_string());
+            ui.horizontal(|ui| {
+                let edit = ui.add(TextEdit::singleline(&mut draft).desired_width(100.));
+                let parsed = draft
+                    .trim()
+                    .parse::<T>()
+                    .ok()
+                    .filter(|n| (min..=max).contains(n));
+                let apply = ui
+                    .add_enabled(parsed.is_some(), Button::new("Set"))
+                    .clicked();
+                if let Some(n) = parsed
+                    && (apply || edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                {
+                    *value = n;
+                    ui.close();
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(draft_id, draft));
+        });
+    if menu.inner.is_none() {
+        ui.data_mut(|d| d.remove::<String>(draft_id));
+    }
+}
+
 fn card() -> Frame {
     Frame::new()
         .fill(CARD)
@@ -89,6 +214,7 @@ struct App {
     shared: Arc<Shared>,
     job: Option<JoinHandle<anyhow::Result<Report>>>,
     results: Results,
+    diagnostics: diagnostics::Diagnostics,
     error: String,
     cancelled: bool,
     confirm: bool,
@@ -150,6 +276,9 @@ impl App {
                 .on_hover_text(&tip);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if diagnostics_button(ui) {
+                    self.diagnostics.start();
+                }
                 let usage = self.resident_bytes.map_or_else(
                     || "RSS unavailable".to_owned(),
                     |bytes| format!("RSS {:.1} MiB", bytes as f64 / 1_048_576.),
@@ -313,6 +442,7 @@ impl App {
                 .id_salt(("body", self.tab, self.results.offset))
                 .show(ui, |ui| self.body(ui, busy, &p));
         });
+        self.diagnostics.show(ui.ctx());
     }
     fn body(&mut self, ui: &mut Ui, busy: bool, p: &Progress) {
         ui.set_width(ui.available_width());
@@ -347,15 +477,19 @@ impl App {
                     ui.spacing_mut().interact_size.y = BUTTON_HEIGHT;
                     ui.horizontal(|ui| {
                         ui.label(label("Minimum file size", 15., TEXT));
-                        ui.add_enabled(
-                            self.root.is_some() && !busy,
-                            DragValue::new(&mut self.minimum_kb)
-                                .range(0..=1_000_000_000u64)
-                                .suffix(" kB"),
-                        );
+                        ui.add_enabled_ui(self.root.is_some() && !busy, |ui| {
+                            preset_menu(
+                                ui,
+                                "Custom kB",
+                                180.,
+                                &mut self.minimum_kb,
+                                MINIMUM_PRESETS,
+                                minimum_label,
+                            );
+                        });
                     });
                     ui.label(label(
-                        "Skip files smaller than this size. 1 kB = 1,000 bytes. Use 0 for all nonempty files.",
+                        "Skip smaller files. Custom sizes use kB (1,000 bytes).",
                         13.,
                         SUB,
                     ));
@@ -454,7 +588,7 @@ impl App {
         card().show(ui, |ui| self.controls(ui, busy));
         if self.minimum_kb > 0 {
             ui.label(label(
-                format!("Minimum file size  ·  {} kB", self.minimum_kb),
+                format!("Minimum file size  ·  {}", minimum_label(self.minimum_kb)),
                 13.,
                 SUB,
             ));
@@ -617,6 +751,68 @@ pub fn launch() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[test]
+fn minimum_menu_preserves_custom_size_until_selection() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut kb = 1234;
+    let draw = |kb: &mut u64, events| {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(740., 580.))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                preset_menu(ui, "Custom kB", 180., kb, MINIMUM_PRESETS, minimum_label);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |kb: &mut u64, text: &str| {
+        let output = draw(kb, vec![]);
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == text => Some(t.pos + t.galley.size() * 0.5),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing menu label {text}"));
+        for pressed in [true, false] {
+            let _ = draw(
+                kb,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    };
+    let _ = draw(&mut kb, vec![]);
+    click(&mut kb, "1234 kB");
+    assert_eq!(kb, 1234);
+    click(&mut kb, "100 kB");
+    assert_eq!(kb, 100);
+}
+
+#[test]
+fn minimum_presets_use_exact_decimal_units() {
+    assert!(MINIMUM_PRESETS.is_sorted());
+    assert_eq!(minimum_label(0), "All nonempty files");
+    assert_eq!(minimum_label(100), "100 kB");
+    assert_eq!(minimum_label(1_234), "1234 kB");
+    assert_eq!(minimum_label(10_000), "10 MB");
+    assert_eq!(minimum_label(2_000_000), "2 GB");
+    assert_eq!(minimum_label(1_000_000_000), "1 TB");
 }
 
 #[test]

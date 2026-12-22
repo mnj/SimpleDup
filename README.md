@@ -29,7 +29,7 @@ You can pass a master folder as the first argument. This loads its settings with
 ## First scan
 
 1. Choose one mounted disk or folder. Reuse that same root on subsequent scans.
-2. Enter exclusions as literal paths relative to that folder, one per line. A directory excludes all its contents. Globs are not supported. Under **Exclusions**, set the minimum file size in decimal kB. For example, 100 skips files smaller than 100,000 bytes. The default of 0 keeps all nonempty files eligible. A normal scan saves both settings.
+2. Enter exclusions as literal paths relative to that folder, one per line. A directory excludes all its contents. Globs are not supported. Under **Exclusions**, choose a **Minimum file size** preset or enter **Custom kB** at the bottom of the dropdown and select **Set**. For example, 100 kB skips files smaller than 100,000 bytes. The default includes all nonempty files. A normal scan saves both settings.
 3. Choose **Dry run** and **Preview scan** to inspect proposed changes. Review the pairs in **Results** and export before closing the preview or starting another scan. Either action discards the temporary index. Preview leaves the persistent catalog, backups, links, scanned files and quarantine unchanged.
 4. Choose **Automatic** and **Scan & link** to replace confirmed copies as they are found. Automatic is the default. **Stop scan** stops at a safe checkpoint. Changes already completed remain in place.
 5. Review the report and open **Quarantine**. Space remains occupied until you explicitly empty quarantine. The byte counts describe logical file sizes. Compression, shared extents and snapshots can affect the actual free space.
@@ -40,9 +40,11 @@ You can pass a master folder as the first argument. This loads its settings with
 
 A completed scan opens **Results**. Use **Compare** to view the original (A) beside the proposed duplicate (B). After automatic replacement, B opens the quarantined copy while it is still available. Selecting the same folder again loads its latest saved report. Dry runs are temporary.
 
-The optional in-app viewer uses FFmpeg inside Bubblewrap to show an image, a video frame or an audio waveform. It needs `/usr/bin/ffmpeg`, `/usr/bin/bwrap` with `--ro-bind-fd` support and working unprivileged user namespaces. If sandboxing fails, SimpleDup skips the preview. Scans and HTML export work without these tools.
+The in-app viewer tries `/usr/bin/ffmpeg` first. If FFmpeg is unavailable or decoding fails, it tries GStreamer (`/usr/bin/gst-launch-1.0`) with the installed plugins. Both run inside `/usr/bin/bwrap` and require `--ro-bind-fd` support and working unprivileged user namespaces. If sandboxing fails, SimpleDup skips the preview. Scans and HTML export work without these tools.
 
-Set **Rows per HTML page** (1–10,000, default 100) and select **Export HTML**. The executable’s folder must be writable. Start with `reports/<UTC timestamp>/index.html` beside the executable or click **Open report**. Each export has its own folder and survives closing a dry run.
+Click **Diagnostics** in the bottom bar on the affected computer. No scan is needed. The window checks the Bubblewrap executable, starts each decoder inside the preview sandbox and verifies a built-in JPEG. **Copy report** copies the versions and errors. If sandbox startup fails for both, check the Bubblewrap error first. A successful JPEG check does not guarantee support for every codec. GStreamer uses `imagefreeze` for still frames and `audiobuffersplit` for waveforms.
+
+Choose a **Rows per HTML page** preset or set **Custom rows** (1–10,000, default 100) and select **Export HTML**. The executable’s folder must be writable. Start with `reports/<UTC timestamp>/index.html` beside the executable or click **Open report**. Each export has its own folder and survives closing a dry run.
 
 Reports contain local paths and relative links. Keep them private. Moving the report or media, replacing duplicates or emptying quarantine can change or break the links. For supported media, expand **Compare A and B** to load both files in your browser. The browser handles decoding independently of the app’s sandbox.
 
